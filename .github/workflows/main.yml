@@ -39,7 +39,11 @@ jobs:
           Copy-Item "BTCUSD_Bot.mq5" "$experts\BTCUSD_Bot.mq5"
 
           & $editor.FullName "/compile:$experts\BTCUSD_Bot.mq5" /log
-
+          $log = Join-Path $experts "BTCUSD_Bot.log"
+          
+          if (Test-Path $log) {
+          Get-Content $log
+          }
           if (!(Test-Path "$experts\BTCUSD_Bot.ex5")) {
             throw "Compilation failed. Check the compiler log."
           }
