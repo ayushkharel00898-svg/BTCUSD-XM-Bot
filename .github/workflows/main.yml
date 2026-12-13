@@ -43,6 +43,7 @@ jobs:
           if (!(Test-Path "$experts\BTCUSD_Bot.ex5")) {
             throw "Compilation failed. Check the compiler log."
           }
+          Copy-Item "$experts\BTCUSD_Bot.ex5" "$env:GITHUB_WORKSPACE\BTCUSD_Bot.ex5"
 
       - name: Upload compiled EA
         uses: actions/upload-artifact@v4
