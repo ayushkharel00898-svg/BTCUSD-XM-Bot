@@ -20,111 +20,105 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path "$env:GITHUB_WORKSPACE\BTCUSD_Bot.mq5")) {
-            throw "BTCUSD_Bot.mq5 is missing from repository root."
+            throw "BTCUSD_Bot.mq5 is missing."
           }
 
-      - name: Install MetaTrader 5
+      - name: Install and initialize MT5
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
 
+          $root = "C:\MT5"
           $url = "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
           $installer = "$env:TEMP\mt5setup.exe"
 
           Invoke-WebRequest -Uri $url -OutFile $installer
 
-          $process = Start-Process `
-            -FilePath $installer `
-            -ArgumentList '/auto', '/path:"C:\MT5"' `
-            -Wait -PassThru
+          Start-Process -FilePath $installer `
+            -ArgumentList '/auto', '/path:"C:\MT5"' -Wait
 
-          if (!(Test-Path "C:\MT5\metaeditor64.exe")) {
-            Get-ChildItem "C:\MT5" -Recurse -Filter "metaeditor64.exe" -ErrorAction SilentlyContinue
+          $terminal = Join-Path $root "terminal64.exe"
+          $editor = Join-Path $root "metaeditor64.exe"
+
+          if (!(Test-Path $terminal) -or !(Test-Path $editor)) {
+            throw "MT5 terminal or MetaEditor not found."
           }
 
-          if (!(Test-Path "C:\MT5\metaeditor64.exe")) {
-            throw "MetaEditor installation not found. Installer exit code: $($process.ExitCode)"
+          $include = Join-Path $root "MQL5\Include\Trade\Trade.mqh"
+
+          $mt5 = Start-Process -FilePath $terminal `
+            -ArgumentList "/portable" -PassThru
+
+          $ready = $false
+
+          for ($i = 0; $i -lt 120; $i++) {
+            if (Test-Path $include) {
+              $ready = $true
+              break
+            }
+            Start-Sleep -Seconds 1
           }
 
-      - name: Compile EA and collect log
+          if (!$mt5.HasExited) {
+            Stop-Process -Id $mt5.Id -Force
+          }
+
+          if (!$ready) {
+            throw "MT5 standard Trade library was not initialized."
+          }
+
+          Write-Host "MT5 standard library is ready."
+
+      - name: Compile EA
         id: compile
         shell: pwsh
-        continue-on-error: true
         run: |
           $ErrorActionPreference = "Stop"
 
-          $mt5Root = "C:\MT5"
-          $editor = Join-Path $mt5Root "metaeditor64.exe"
-          $experts = Join-Path $mt5Root "MQL5\Experts"
-          $include = Join-Path $mt5Root "MQL5\Include"
+          $root = "C:\MT5"
+          $experts = "$root\MQL5\Experts"
 
           New-Item -ItemType Directory -Force -Path $experts | Out-Null
-          if (!(Test-Path "$include\Trade\Trade.mqh")) {
-          throw "MT5 Trade.mqh standard library is missing."
-          }
 
-          $source = Join-Path $experts "BTCUSD_Bot.mq5"
-          $log = Join-Path $experts "BTCUSD_Bot.log"
-          $ex5 = Join-Path $experts "BTCUSD_Bot.ex5"
+          Copy-Item "$env:GITHUB_WORKSPACE\BTCUSD_Bot.mq5" `
+            "$experts\BTCUSD_Bot.mq5" -Force
 
-          Copy-Item "$env:GITHUB_WORKSPACE\BTCUSD_Bot.mq5" $source -Force
+          $source = "$experts\BTCUSD_Bot.mq5"
+          $editor = "$root\metaeditor64.exe"
+          $log = "$experts\BTCUSD_Bot.log"
+          $ex5 = "$experts\BTCUSD_Bot.ex5"
 
-          if (Test-Path $log) {
-            Remove-Item $log -Force
-          }
-
-          if (Test-Path $ex5) {
-            Remove-Item $ex5 -Force
-          }
-
-          Write-Host "Starting MetaEditor compiler..."
+          if (Test-Path $log) { Remove-Item $log -Force }
+          if (Test-Path $ex5) { Remove-Item $ex5 -Force }
 
           & $editor "/compile:$source" /log
 
           Start-Sleep -Seconds 3
 
-          $artifactLog = "$env:GITHUB_WORKSPACE\BTCUSD_Bot.log"
-
           if (Test-Path $log) {
-            Copy-Item $log $artifactLog -Force
-            Write-Host "COMPILER LOG:"
             Get-Content $log
+            Copy-Item $log "$env:GITHUB_WORKSPACE\BTCUSD_Bot.log" -Force
           }
           else {
-            "MetaEditor did not create the expected compiler log." |
-              Out-File $artifactLog -Encoding utf8
+            throw "Compiler log was not created."
           }
 
-          $compiled = $false
+          $logText = Get-Content $log -Raw
 
-          if ((Test-Path $ex5) -and (Test-Path $log)) {
-            $logText = Get-Content $log -Raw
-
-            if ($logText -match '0 errors') {
-              Copy-Item $ex5 "$env:GITHUB_WORKSPACE\BTCUSD_Bot.ex5" -Force
-              $compiled = $true
-            }
+          if (!(Test-Path $ex5) -or $logText -notmatch '0 errors') {
+            throw "Compilation failed. Check compiler log."
           }
 
-          "compiled=$($compiled.ToString().ToLower())" |
-            Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Copy-Item $ex5 "$env:GITHUB_WORKSPACE\BTCUSD_Bot.ex5" -Force
 
-          if (!$compiled) {
-            Write-Host "Compilation did not pass. Log has been saved for inspection."
-          }
+          Write-Host "EA compilation successful."
 
-      - name: Upload compiler results
+      - name: Upload compiled EA
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: BTCUSD-Compiler-Results
+          name: BTCUSD-Compiled-EA
           path: |
-            BTCUSD_Bot.log
             BTCUSD_Bot.ex5
+            BTCUSD_Bot.log
           if-no-files-found: warn
-
-      - name: Verify compilation
-        if: always() && steps.compile.outputs.compiled != 'true'
-        shell: pwsh
-        run: |
-          throw "EA compilation did not pass. Download BTCUSD-Compiler-Results and inspect the log."
