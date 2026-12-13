@@ -55,9 +55,13 @@ jobs:
 
           $mt5Root = "C:\MT5"
           $editor = Join-Path $mt5Root "metaeditor64.exe"
-
           $experts = Join-Path $mt5Root "MQL5\Experts"
+          $include = Join-Path $mt5Root "MQL5\Include"
+
           New-Item -ItemType Directory -Force -Path $experts | Out-Null
+          if (!(Test-Path "$include\Trade\Trade.mqh")) {
+          throw "MT5 Trade.mqh standard library is missing."
+          }
 
           $source = Join-Path $experts "BTCUSD_Bot.mq5"
           $log = Join-Path $experts "BTCUSD_Bot.log"
