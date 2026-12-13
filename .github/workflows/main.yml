@@ -1,0 +1,52 @@
+
+name: Compile BTCUSD MT5 EA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'BTCUSD_Bot.mq5'
+      - '.github/workflows/main.yml'
+
+jobs:
+  compile:
+    runs-on: windows-latest
+
+    steps:
+      - name: Download bot source
+        uses: actions/checkout@v4
+
+      - name: Install MetaTrader 5
+        shell: pwsh
+        run: |
+          $url = "https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
+          $installer = "$env:TEMP\mt5setup.exe"
+          Invoke-WebRequest $url -OutFile $installer
+          Start-Process $installer -ArgumentList "/auto" -Wait
+
+      - name: Compile EA
+        shell: pwsh
+        run: |
+          $editor = Get-ChildItem "C:\Program Files" -Filter "metaeditor64.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+
+          if (!$editor) {
+            throw "MetaEditor was not found."
+          }
+
+          $experts = Join-Path $editor.Directory.FullName "MQL5\Experts"
+          New-Item -ItemType Directory -Force -Path $experts | Out-Null
+
+          Copy-Item "BTCUSD_Bot.mq5" "$experts\BTCUSD_Bot.mq5"
+
+          & $editor.FullName "/compile:$experts\BTCUSD_Bot.mq5" /log
+
+          if (!(Test-Path "$experts\BTCUSD_Bot.ex5")) {
+            throw "Compilation failed. Check the compiler log."
+          }
+
+      - name: Upload compiled EA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BTCUSD-MT5-Expert
+          path: '**/BTCUSD_Bot.ex5'
+          
